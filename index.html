@@ -57,6 +57,8 @@ if(x>38&&x<106&&y>46&&y<98){const d=[x-38,106-x,y-46,98-y],i=d.indexOf(Math.min(
 for(const[cx,cy]of[[144,144],[0,0]]){const dx=x-cx,dy=y-cy,dd=Math.hypot(dx,dy);if(dd<28){x=cx+dx/dd*28;y=cy+dy/dd*28}}
 return[x,y]}
 const OUT=9.5;
+// Replibot's slide travel is 244 mm (9.6 in) and it only intakes on the limelight (front) side.
+const eMax=()=>SET.bot===1?9.6:LIM.len-LIM.body,canIntake=side=>SET.bot!==1||side>0;
 function armHit(x,y,a,H,E,side=1){
 const c=Math.cos(a),s=Math.sin(a),reach=OUT+2+E;
 for(let t=OUT;t<=reach+.01;t+=1){const p=side*t,claw=t>reach-3;
@@ -256,7 +258,7 @@ if(xr<=.15)r.exLock=0;else if(r.autoRetractE)r.exLock=1;
 const ex=r.autoRetractE||r.exLock?0:xr;
 const ok=(x,y,a,H,E)=>!armHit(x,y,a,H,E,side);
 const nH=lv!==0?clamp(r.H+lv*ST.lift*dt,0,LIM.height):(r.autoRetractH?Math.max(0,r.H-ST.lift*dt):r.H);
-const nE=ex!==0?clamp(r.E+ex*ST.ext*dt,0,LIM.len-LIM.body):(r.autoRetractE?Math.max(0,r.E-ST.ext*dt):r.E);
+const nE=ex!==0?clamp(r.E+ex*ST.ext*dt,0,eMax()):(r.autoRetractE?Math.max(0,r.E-ST.ext*dt):r.E);
 r.H=sweep(r.H,nH,v=>ok(r.x,r.y,r.a,v,r.E));
 r.E=nE<=r.E?nE:sweep(r.E,nE,v=>ok(r.x,r.y,r.a,r.H,v));
 if(r.autoRetractH&&r.H<=.05)r.autoRetractH=false;if(r.autoRetractE&&r.E<=.05)r.autoRetractE=false;
@@ -275,11 +277,11 @@ if(free&&hit(x,y))[x,y]=!hit(x,r.y)?[x,r.y]:!hit(r.x,y)?[r.x,y]:[r.x,r.y];
 r.x=x;r.y=y;pushItems()}
 if(!r.hold){
 const[tx,ty]=tip();
-const wi=S.items.findIndex(o=>o.w&&o.drop==null&&Math.hypot(o.x-tx,o.y-ty)<5.5);
+const wi=!canIntake(side)?-1:S.items.findIndex(o=>o.w&&o.drop==null&&Math.hypot(o.x-tx,o.y-ty)<5.5);
 if(wi>=0){const o=S.items[wi];r.hold=o.t;r.hc=o.c;S.items.splice(wi,1)}
 else{
 let grabbed=false;
-if(r.H<=3){
+if(r.H<=3&&canIntake(side)){
 const i=S.items.findIndex(o=>o.c!=='b'&&o.drop==null&&!o.w&&!o.hung&&Math.hypot(o.x-tx,o.y-ty)<4.5);
 if(i>=0){const o=S.items[i];r.hold=o.t;r.hc=o.c;S.items.splice(i,1);grabbed=true}
 }
@@ -441,16 +443,22 @@ const mkItem=o=>{const gp=new THREE.Group();
 if(o.hung){box(1.5,6,2,mat(o.c),0,3,0,gp);box(2,1.6,2.2,blk,0,5.8,0,gp)}
 else{box(4.4,1.8,1.8,mat(o.c),0,.9,0,gp);if(o.t==='p')box(1,.9,2.8,M(0xfafafa,0,.5),0,2.25,0,gp)}
 return gp};
-// Replibot: looks only. Collisions, reach and scoring are the same as Classic.
-const classic=rg.children.slice(),bot=window.REPLIBOT,mine=new THREE.Group(),lift=new THREE.Group();
-if(bot){rg.add(mine);mine.add(lift);const G={base:mine,lift},bin=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)).buffer;
-for(const k in bot.wheels){const w=new THREE.Group(),[p,y,q]=bot.wheels[k];w.position.set(p,y,q);mine.add(w);G[k]=w;WH.push({w,p,q,hd:Math.sign(p*q)})}
+// Replibot: only parts from its CAD move. 4-stage lift raises the pivot, the viper slide swings to either side and extends.
+const classic=rg.children.slice(),bot=window.REPLIBOT,mine=new THREE.Group(),G={};let ang=Math.PI/2,wrist=0;
+if(bot){rg.add(mine);const bin=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)).buffer,O=n=>new THREE.Vector3(...(bot.origin[n]||[0,0,0]));
+const node=(n,parent,from)=>{const g=new THREE.Group();g.userData.o=O(from||n);g.position.copy(g.userData.o).sub(parent.userData.o||O());parent.add(g);return G[n]=g};
+['base','stage1','stage2','stage3','stage4'].forEach(n=>node(n,mine));node('pivot',mine);node('cage',G.pivot,'pivot');node('ext',G.pivot,'pivot');node('wrist',G.ext);node('jaw0',G.wrist);node('jaw1',G.wrist);
+for(const k of ['w00','w01','w10','w11']){const w=node(k,mine),p=bot.origin[k][0],q=bot.origin[k][2];WH.push({w,p,q,hd:Math.sign(p*q)})}
 for(const m of bot.meshes){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(Float32Array.from(new Int16Array(bin(m.v)),n=>n/500),3));geo.setIndex(new THREE.BufferAttribute(new Uint32Array(bin(m.i)),1));
-const o=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:m.c,metalness:.3,roughness:.55,flatShading:true,side:THREE.DoubleSide}));o.castShadow=true;G[m.g].add(o)}}
-const skin=(side,r,tipP,zh,fpv)=>{const on=!!bot&&SET.bot===1;mine.visible=on;TW.forEach((t,i)=>{t.position.x=on?.5:-8;t.position.z=(i?-1:1)*(on?3.4:5.4)});if(!on){if(!fpv)classic.forEach(c=>c.visible=true);return}
-classic.forEach(c=>c.visible=c===held||c===pt.clip||(!fpv&&((c===HS&&r.E>.5)||(TW.includes(c)&&r.H>1))));held.visible=!!r.hold;pt.clip.visible=r.hold==='p';
-mine.children.forEach(c=>c.visible=!fpv||c===lift);
-const[cx,cy,cz]=bot.claw;lift.rotation.y=side<0?Math.PI:0;lift.position.set(tipP-side*cx,zh+1-cy,-side*cz)};
+const o=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:m.c,metalness:.3,roughness:.55,flatShading:true,side:THREE.DoubleSide}));o.castShadow=true;o.position.copy(G[m.g].userData.o).negate();G[m.g].add(o)}}
+const skin=(r,side,zh,fpv,dt)=>{const on=!!bot&&SET.bot===1;mine.visible=on;if(!on){if(!fpv)classic.forEach(c=>c.visible=true);return}
+classic.forEach(c=>c.visible=c===held||c===pt.clip);held.visible=!!r.hold;pt.clip.visible=r.hold==='p';
+['base','stage1','stage2','stage3','stage4','w00','w01','w10','w11'].forEach(n=>G[n].visible=!fpv);
+const P=bot.origin.pivot,along=bot.claw[1]-P[1],perp=bot.claw[0]-P[0],need=zh+1.5-P[1]+perp,h=clamp(need,0,38.4);   // 38.4 = 4 stages x 244 mm
+const a=side*Math.acos(clamp((need-h)/(along+r.E),-1,1)),k=Math.min(1,dt*8);ang+=(a-ang)*k;wrist+=((side<0?Math.PI:0)-wrist)*k;
+for(let i=1;i<5;i++)G['stage'+i].position.y=h*i/4;
+G.pivot.position.set(P[0],P[1]+h,P[2]);G.pivot.rotation.z=-ang;G.ext.position.y=r.E;G.cage.position.y=r.E/2;G.wrist.rotation.z=wrist;
+const grip=(1-(r.jaw??1))*.5;G.jaw0.rotation.y=-grip;G.jaw1.rotation.y=grip};   // .5 = finger travel in radians
 T3={rd,size:w=>{const h=w*.62;rd.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()},cam,snap:1,
 frame:dt=>{
 const r=S.r,side=r.side||1,zh=r.H,th=Math.max(22,zh+10),reach=OUT+2+r.E,tipP=side*reach,jg=1.1+2.3*(r.jaw??1),[tx,ty]=tip();
@@ -483,7 +491,7 @@ camP.lerp(new THREE.Vector3(clamp(r.x+fx*off-fz*sh,-30,174),hgt+r.rise+zh*(fpv?1
 camT.lerp(new THREE.Vector3(r.x+fx*ah,(fpv?zh*.5+2:6+zh*.6)+r.rise,r.y+fz*ah),kk);
 cam.position.copy(camP);cam.lookAt(camT);
 rg.children.forEach(c=>c.visible=!fpv||c===pt.fL||c===pt.fR||c===held||c===pt.clip||c===pt.pdL||c===pt.pdR);held.visible=!!r.hold;pt.clip.visible=r.hold==='p';
-skin(side,r,tipP,zh,fpv);
+skin(r,side,zh,fpv,dt);
 rd.render(sc,cam)}};
 }catch(e){T3=null}
 }
@@ -515,8 +523,8 @@ $('tm').textContent=p===0?fm(30-t):p===1?fm(38-t):fm(158-t);$('sc').textContent=
 $('ph').textContent=S.over?'Final':!S.run?'Ready':S.pre>0?'Starting':['Auto','Transition','Teleop','Endgame'][p];
 $('sN').textContent=c.net;$('sB').textContent=c.bh;$('sB2').textContent=c.bl;$('sC').textContent=c.ch;$('sC2').textContent=c.cl;$('sA').textContent=c.asc;
 $('hd').textContent=r.hold==='p'?'specimen':r.hold==='s'?'sample':'nothing';
-$('lf').textContent=r.H.toFixed(0)+' / '+LIM.height+' in';$('rb').textContent=(LIM.body+r.E).toFixed(0)+' / '+LIM.len+' in';
-$('rc').className=LIM.body+r.E>=LIM.len-.5?'bad':'';$('dm').textContent=S.field?'camera-relative':'robot-relative';
+$('lf').textContent=r.H.toFixed(0)+' / '+LIM.height+' in';$('rb').textContent=(LIM.body+r.E).toFixed(0)+' / '+(LIM.body+eMax())+' in';
+$('rc').className=r.E>=eMax()-.5?'bad':'';$('dm').textContent=S.field?'camera-relative':'robot-relative';
 $('hp').textContent=S.clip>0?'clipping ('+Math.ceil(S.clip)+'s)':S.pend?'next in line':S.stock>0?'ready, '+S.stock+' on the wall queue':'waiting for a sample';
 const cl=kn(B.climb),z=inAsc(r.x,r.y);let h='Reach into the submersible to intake. Blue samples are the other alliance\'s, so the intake ignores them.';
 if(!S.run)h='';else if(p===1)h='Transition: hands off the controls. Teleop starts in '+Math.ceil(38-t)+'.';
