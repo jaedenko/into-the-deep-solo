@@ -9,4 +9,6 @@ A single-file browser game based on FIRST Tech Challenge's Into the Deep (2024-2
 
 Open `index.html` in a browser, or deploy the folder as a static site.
 
+To rebuild Replibot from CAD: `python tools/step2bot.py model.step` (needs `pip install cascadio trimesh`).
+
 Point values and field dimensions are approximations. Check them against the official Game Manual Part 2.
