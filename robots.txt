@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://into-the-deep-solo.vercel.app/sitemap.xml
